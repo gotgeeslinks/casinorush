@@ -57,12 +57,20 @@ h1,h2{font-family:Bungee,Rubik,sans-serif;font-weight:400;margin:0;line-height:1
 #menuBtn{top:116px;left:12px;font-size:14px;min-height:44px}
 #saved{font-size:11px;font-weight:600;color:#7dff9a;opacity:0;transition:opacity .4s}
 #saved.on{opacity:1}
-#online{top:180px;right:12px;font-size:13px;font-weight:800;background:rgba(5,2,5,.85);border:2px solid #29e6ff;border-radius:6px;padding:4px 10px}
+#online{top:180px;right:12px;font-size:13px;font-weight:600;line-height:1.45;max-width:180px;background:rgba(5,2,5,.85);border:2px solid #29e6ff;border-radius:6px;padding:4px 10px}
 #lockHint{top:58%;left:50%;transform:translateX(-50%);font-weight:800;background:rgba(5,2,5,.8);border:2px solid var(--gold);border-radius:6px;padding:8px 14px;pointer-events:none}
 #menu{position:fixed;inset:0;display:flex;padding:16px;background:rgba(5,2,5,.93);z-index:28;touch-action:auto;overflow:auto}
 #menu .lbox{margin:auto}
-#menu[hidden],#mMain[hidden],#mSet[hidden]{display:none}
-#mMain,#mSet{display:flex;flex-direction:column;gap:10px}
+#menu[hidden],#mMain[hidden],#mSet[hidden],#mLobby[hidden],#mRoom[hidden]{display:none}
+#mMain,#mSet,#mLobby,#mRoom{display:flex;flex-direction:column;gap:10px}
+#mLobby .srow input{flex:1;font:inherit;font-size:20px;min-height:48px;border-radius:6px;border:2px solid #5a2030;background:#12060a;color:var(--ink);padding:0 12px;text-transform:uppercase;letter-spacing:3px;user-select:text;-webkit-user-select:text}
+.code{font:44px Bungee,sans-serif;color:var(--gold);text-align:center;letter-spacing:6px}
+#roomList{display:flex;flex-direction:column;gap:6px}
+.srow.empty{opacity:.4}
+#online .sh{color:var(--gold)}
+.atm{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+.atm div{background:rgba(0,0,0,.3);border-radius:6px;padding:10px}
+.atm b{display:block;font:26px Bungee,sans-serif;color:var(--gold)}
 .mbtn{font-size:22px;min-height:60px;box-shadow:0 5px 0 #8a5a00}
 .mbtn small{display:block;font-size:13px;font-weight:600;opacity:.8}
 .srow{display:flex;justify-content:space-between;align-items:center;gap:10px;background:rgba(255,255,255,.06);border-radius:6px;padding:8px 10px}
@@ -100,7 +108,7 @@ h1,h2{font-family:Bungee,Rubik,sans-serif;font-weight:400;margin:0;line-height:1
   <p id="mwho"></p>
   <div id="mMain">
     <button class="mbtn" id="bSolo">Solo<small>Just you and the crowd</small></button>
-    <button class="mbtn" id="bMulti">Multiplayer<small>Walk the casino with everyone online</small></button>
+    <button class="mbtn" id="bMulti">Multiplayer<small>Create or join a lobby, up to 4 players</small></button>
     <button class="mbtn ghost" id="bSet">Settings</button>
     <button class="ghost" id="bOut">Log out</button>
     <a href="https://gotgeeslinks.github.io/dotgeeslink/">‹ My games</a>
@@ -115,6 +123,23 @@ h1,h2{font-family:Bungee,Rubik,sans-serif;font-weight:400;margin:0;line-height:1
     <div class="srow" id="fsRow"><b>Full screen</b><div class="seg" data-k="fs"><button data-v="true">On</button><button data-v="false">Off</button></div></div>
     <p class="note">Settings and your coins save to your account automatically.</p>
     <button class="mbtn" id="bBack">Back</button>
+  </div>
+  <div id="mLobby" hidden>
+    <button class="mbtn" id="bCreate">Create lobby<small>Get a code to share with friends</small></button>
+    <div class="srow"><input id="joinCode" maxlength="5" placeholder="Lobby code" autocapitalize="characters" spellcheck="false" autocomplete="off" aria-label="Lobby code"><button id="bJoin">Join lobby</button></div>
+    <p id="lmsg2" role="alert" class="note" style="color:#ff8a8a;font-weight:700"></p>
+    <button class="ghost" id="bLBack">Back</button>
+  </div>
+  <div id="mRoom" hidden>
+    <p class="note">Lobby code</p>
+    <div id="roomCode" class="code">-----</div>
+    <div id="roomList"></div>
+    <p class="note" id="roomNote"></p>
+    <button class="mbtn" id="bStart" hidden>Start</button>
+    <button class="mbtn" id="bResume" hidden>Back to game</button>
+    <p class="note" id="roomWait">Waiting for the host to start…</p>
+    <button class="ghost" id="bSet2">Settings</button>
+    <button class="ghost" id="bLeave">Leave lobby</button>
   </div>
 </div></div>
 
@@ -170,6 +195,10 @@ let coins = 1000, paused = true, near = null, user = null, pin = null, cloud = f
 const G = {};
 const DEF = {cam:'first', sens:5, fov:72, invert:false, crowd:'normal', map:true, fs:true};
 let SET = Object.assign({}, DEF);
+let mode = 'solo', soloCoins = 0;
+const acct = () => mode === 'mp' ? soloCoins : coins;
+G.enterMp = n => { if (mode !== 'mp') soloCoins = coins; mode = 'mp'; setCoins(n); };
+G.exitMp = () => { if (mode !== 'mp') return; mode = 'solo'; setCoins(soloCoins); };
 const $ = id => document.getElementById(id);
 const fmt = n => Math.floor(n).toLocaleString('en-US');
 const SB = {url:'https://falyudhwaqusuqhevdtn.supabase.co', key:'sb_publishable_Ozsdj3m9Rs3Nm_woORm2_w_mxHJVWvJ'};
@@ -183,20 +212,21 @@ const localKey = () => 'casinorush_u_' + String(user || '').toLowerCase();
 function saveData(){ return {settings:SET, pos: G.getPos ? G.getPos() : null}; }
 let savedT = null;
 function flashSaved(){ const e = $('saved'); e.classList.add('on'); clearTimeout(savedT); savedT = setTimeout(() => e.classList.remove('on'), 1400); }
-function saveLocal(){ if (user) lsSet(localKey(), {coins, save:saveData()}); }
+function saveLocal(){ if (user) lsSet(localKey(), {coins:acct(), save:saveData()}); }
 function pushNow(keep){
   clearTimeout(pushT); pushT = null; saveLocal();
   if (!cloud || !user || !pin) { if (user) flashSaved(); return; }
-  rpc('cr_save_v2', {p_name:user, p_pin:pin, p_coins:coins, p_save:saveData()}, keep).then(r => { if (r && r.ok) flashSaved(); }).catch(() => {});
+  rpc('cr_save_v2', {p_name:user, p_pin:pin, p_coins:acct(), p_save:saveData()}, keep).then(r => { if (r && r.ok) flashSaved(); }).catch(() => {});
 }
 function markDirty(){ if (!user) return; clearTimeout(pushT); pushT = setTimeout(pushNow, 1500); }
 setInterval(() => { if (user && !paused) pushNow(); }, 15000);
 function setCoins(v){
   coins = Math.max(0, Math.floor(v));
-  markDirty();
+  if (mode === 'solo') markDirty();
+  if (G.mpHud) G.mpHud();
   $('coinTxt').textContent = fmt(coins);
   $('mCoins').textContent = fmt(coins);
-  $('refill').hidden = coins >= 10;
+  $('refill').hidden = coins >= 10 || mode === 'mp';
 }
 function take(b){ if (coins < b) return false; setCoins(coins - b); return true; }
 function pay(a){ setCoins(coins + a); }
@@ -258,7 +288,8 @@ const GAMES = {
   slots:{name:'Slots', col:'#ff4d6d', short:'SL'},
   wheel:{name:'Lucky Wheel', col:'#ffd23d', short:'WH'},
   dice:{name:'Dice', col:'#e8e8e8', short:'DI'},
-  mines:{name:'Mines', col:'#7dff9a', short:'MI'}
+  mines:{name:'Mines', col:'#7dff9a', short:'MI'},
+  atm:{name:'ATM', col:'#29e6ff', short:'$'}
 };
 const LOW = [10,25,50,100], HIGH = [500,1000,2500,5000];
 const XS = [-27,-9,9,27];
@@ -266,7 +297,8 @@ const ROWA = ['blackjack','roulette','plinko','crash'], ROWB = ['slots','wheel',
 const stations = [];
 [[ROWA,8,'low'],[ROWB,20,'low'],[ROWA,-8,'high'],[ROWB,-20,'high']].forEach(([row,z,tier]) =>
   row.forEach((g,i) => stations.push({game:g, tier, x:XS[i], z, bets: tier === 'low' ? LOW : HIGH})));
-const SIZE = {blackjack:[2.6,1.6], roulette:[2.7,1.5], plinko:[1.7,.5], crash:[2.1,.9], slots:[2.3,.7], wheel:[1.9,.6], dice:[2.7,1.6], mines:[1.9,1.9]};
+stations.push({game:'atm', tier:'low', x:-7, z:29, bets:LOW}, {game:'atm', tier:'low', x:7, z:29, bets:LOW});
+const SIZE = {atm:[.8,.55], blackjack:[2.6,1.6], roulette:[2.7,1.5], plinko:[1.7,.5], crash:[2.1,.9], slots:[2.3,.7], wheel:[1.9,.6], dice:[2.7,1.6], mines:[1.9,1.9]};
 const obstacles = stations.map(s => ({x:s.x, z:s.z, hw:SIZE[s.game][0], hd:SIZE[s.game][1]}));
 obstacles.push({x:-23, z:0, hw:17, hd:.25}, {x:23, z:0, hw:17, hd:.25});
 
@@ -396,6 +428,12 @@ function buildStation(s){
     const dm = new THREE.MeshLambertMaterial({map:DIET});
     [[-.5,.3],[.4,-.2]].forEach(([dx,dz],i) => { const d = new THREE.Mesh(UNIT, dm); d.scale.set(.5,.5,.5); d.position.set(x+dx,1.7,z+dz); d.rotation.y = i*.6; scene.add(d); });
     person('#111', '#8d5524', x, z-2.3, 0, true);
+  } else if (s.game === 'atm') {
+    box(1.5,2.5,1,'#1b2a40',x,1.25,z);
+    box(1.1,.7,.05,'#29e6ff',x,1.75,z-.52,'#0c6a7a');
+    box(.8,.35,.3,'#333',x,1.15,z-.6);
+    box(.6,.08,.05,'#111',x,.85,z-.52);
+    box(1.6,.4,1.05,'#29e6ff',x,2.7,z,'#0c6a7a');
   } else if (s.game === 'mines') {
     box(3.4,1,3.4,'#141018',x,.5,z);
     box(3.8,.2,3.8,trimC(vip),x,1.1,z,trimE(vip));
@@ -405,7 +443,7 @@ function buildStation(s){
     }
   }
   const top = {plinko:6.1, crash:6.1, wheel:6.1}[s.game] || 4.4;
-  label(GAMES[s.game].name.toUpperCase(), (vip ? 'VIP · ' : 'Bets ') + fmt(s.bets[0]) + '–' + fmt(s.bets[3]), vip ? '#3d1580' : '#7a0a1d').position.set(x, top, z);
+  label(GAMES[s.game].name.toUpperCase(), s.game === 'atm' ? 'Shared account' : (vip ? 'VIP · ' : 'Bets ') + fmt(s.bets[0]) + '–' + fmt(s.bets[3]), vip ? '#3d1580' : '#7a0a1d').position.set(x, top, z);
 }
 
 /* ---------- blocky people ---------- */
@@ -430,6 +468,7 @@ const rnd = a => a[Math.floor(Math.random()*a.length)];
 const standers = [];
 // crowd standing around every table
 stations.forEach(s => {
+  if (s.game === 'atm') return;
   const [hw, hd] = SIZE[s.game];
   [[-hw-.9, 0, Math.PI/2],[hw+.9, 0, -Math.PI/2],[-hw*.5, hd+1, Math.PI],[hw*.5, hd+1, Math.PI]].forEach(([dx,dz,r]) => {
     if (Math.random() < .25) return;
@@ -565,43 +604,58 @@ $('sSens').oninput = e => { SET.sens = +e.target.value; markDirty(); };
 $('sFov').oninput = e => { SET.fov = +e.target.value; applySettings(); markDirty(); };
 
 /* ---------- menu ---------- */
+const PANELS = ['mMain','mSet','mLobby','mRoom'];
+function panel(id){ PANELS.forEach(p => $(p).hidden = p !== id); setBack = id === 'mSet' ? setBack : null; }
+let setBack = null;
 function openMenu(){
   paused = true; near = null; playBtn.hidden = true;
   if (locked()) document.exitPointerLock();
   $('lockHint').hidden = true; showTouch(false);
-  $('menuBtn').hidden = true; $('online').hidden = !mpOn;
+  $('menuBtn').hidden = true;
   $('mwho').textContent = 'Signed in as ' + user + (cloud ? '' : ' (offline)');
   $('bMulti').disabled = !cloud;
-  $('mMain').hidden = false; $('mSet').hidden = true; $('menu').hidden = false;
+  panel(lobby ? 'mRoom' : 'mMain'); if (lobby) drawRoom();
+  $('menu').hidden = false;
   applySettings(); pushNow();
 }
 G.openMenu = openMenu; G.showTouch = showTouch;
-function play(multi){
+function play(){
   $('menu').hidden = true; paused = false;
   $('menuBtn').hidden = false; showTouch(true);
   goFull(); lock(); $('lockHint').hidden = !FINE || locked();
-  if (multi) mpJoin(); else mpLeave();
 }
-$('bSolo').onclick = () => play(false);
-$('bMulti').onclick = () => play(true);
-$('bSet').onclick = () => { $('mMain').hidden = true; $('mSet').hidden = false; };
-$('bBack').onclick = () => { $('mMain').hidden = false; $('mSet').hidden = true; };
+$('bSolo').onclick = () => play();
+$('bMulti').onclick = () => { panel('mLobby'); $('lmsg2').textContent = ''; };
+$('bSet').onclick = () => { panel('mSet'); setBack = 'mMain'; };
+$('bSet2').onclick = () => { panel('mSet'); setBack = 'mRoom'; };
+$('bBack').onclick = () => { panel(setBack || 'mMain'); if (lobby) drawRoom(); };
+$('bLBack').onclick = () => panel('mMain');
 $('menuBtn').onclick = () => { if (!busy) openMenu(); };
 $('bOut').onclick = () => {
-  pushNow(true); mpLeave();
+  pushNow(true); leaveLobby(true);
   user = null; pin = null; cloud = false; paused = true;
   $('menu').hidden = true; $('start').hidden = false; lp.focus();
 };
 
-/* ---------- multiplayer: everyone online shares one casino floor ---------- */
+/* ---------- lobbies: create or join with a code, up to 4 players ---------- */
 let SBC = null, chan = null, mpOn = false, sendT = 0, lastSent = '';
-const others = new Map();
+let lobby = null; // {code, host, isHost, started, shared, ver}
+const others = new Map(), wdWait = new Map();
+const MAXP = 4, START_PERSONAL = 150;
 function loadScript(src){ return new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = no; document.head.appendChild(sc); }); }
 function nameTag(n){
   const t = texCanvas(256,64,(g,W,H)=>{ g.fillStyle='rgba(0,0,0,.7)'; g.fillRect(0,0,W,H); g.fillStyle='#29e6ff'; g.font='bold 34px Rubik, sans-serif'; g.textAlign='center'; g.textBaseline='middle'; g.fillText(n, W/2, H/2+2); });
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:t})); sp.scale.set(1.6,.4,1); sp.position.y = 2.6; return sp;
 }
 function hash(n){ let h = 0; for (const ch of n) h = (h*31 + ch.charCodeAt(0)) | 0; return Math.abs(h); }
+const lmsg2 = t => $('lmsg2').textContent = t;
+const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function members(){
+  if (!chan) return [];
+  const st = chan.presenceState(), list = [];
+  for (const k in st) { const m = st[k][0] || {}; list.push({n:k, host:!!m.host, at:m.at || 0}); }
+  return list.sort((a,b) => (b.host - a.host) || (a.at - b.at)).slice(0, MAXP);
+}
 function upsert(p){
   if (!p || typeof p.n !== 'string' || p.n === user || typeof p.x !== 'number' || typeof p.z !== 'number') return;
   let o = others.get(p.n);
@@ -610,37 +664,134 @@ function upsert(p){
     g.add(nameTag(p.n.slice(0,16)));
     o = {g, phase:0}; others.set(p.n, o);
   }
-  o.tx = Math.max(-40, Math.min(40, p.x)); o.tz = Math.max(-30, Math.min(30, p.z)); o.tr = +p.r || 0; o.seen = performance.now();
+  o.tx = Math.max(-40, Math.min(40, p.x)); o.tz = Math.max(-30, Math.min(30, p.z)); o.tr = +p.r || 0;
+  o.c = Math.max(0, Math.floor(+p.c || 0)); o.seen = performance.now();
+  mpHud();
 }
-function dropOther(n){ const o = others.get(n); if (o) { scene.remove(o.g); others.delete(n); } }
-function setOnline(){
-  const n = chan ? Object.keys(chan.presenceState()).length : 0;
-  $('online').textContent = 'Online: ' + Math.max(1, n) + (n === 1 ? ' (just you)' : ' players');
+function dropOther(n){ const o = others.get(n); if (o) { scene.remove(o.g); others.delete(n); } mpHud(); }
+function mpHud(){
+  const h = $('online');
+  if (!lobby || !lobby.started) { h.hidden = true; return; }
+  h.hidden = false;
+  const rows = [`<b>${esc(user)}</b> ${fmt(coins)}`].concat([...others].map(([n,o]) => `${esc(n)} ${fmt(o.c || 0)}`));
+  h.innerHTML = `Lobby ${esc(lobby.code)}<br><span class="sh">Shared ${fmt(lobby.shared)}</span><br>${rows.join('<br>')}`;
+  const a = document.getElementById('atmShared'); if (a) a.textContent = fmt(lobby.shared);
+  const b = document.getElementById('atmMine'); if (b) b.textContent = fmt(coins);
 }
-async function mpJoin(){
-  if (mpOn || chan) return;
-  if (!cloud) { showToast('Sign in online to play multiplayer'); return; }
-  $('online').hidden = false; $('online').textContent = 'Connecting…';
-  try {
-    if (!window.supabase) await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js');
-    if (!SBC) SBC = window.supabase.createClient(SB.url, SB.key, {realtime:{params:{eventsPerSecond:15}}});
-  } catch (e) { $('online').textContent = 'Multiplayer is offline'; return; }
-  chan = SBC.channel('casinorush-floor', {config:{broadcast:{self:false}, presence:{key:user}}});
-  chan.on('broadcast', {event:'p'}, m => upsert(m.payload));
-  chan.on('broadcast', {event:'bye'}, m => m.payload && dropOther(m.payload.n));
-  chan.on('presence', {event:'sync'}, setOnline);
-  chan.on('presence', {event:'leave'}, m => { dropOther(m.key); setOnline(); });
-  chan.subscribe(async st => {
-    if (st === 'SUBSCRIBED') { await chan.track({n:user}); mpOn = true; lastSent = ''; setOnline(); showToast('You joined the casino floor'); }
-    else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') { $('online').textContent = 'Multiplayer is offline'; }
+G.mpHud = mpHud;
+function drawRoom(){
+  if (!lobby) return;
+  const list = members();
+  $('roomCode').textContent = lobby.code;
+  $('roomList').innerHTML = list.map(m => `<div class="srow"><b>${esc(m.n)}${m.n === user ? ' (you)' : ''}</b><span>${m.host ? 'Host' : 'Player'}</span></div>`).join('') +
+    Array.from({length: MAXP - list.length}, () => '<div class="srow empty"><b>Open spot</b><span></span></div>').join('');
+  $('bStart').hidden = !lobby.isHost || lobby.started;
+  $('bResume').hidden = !lobby.started;
+  $('roomWait').hidden = lobby.isHost || lobby.started;
+  $('roomNote').textContent = lobby.started ? 'Match in progress. Use an ATM by the entrance to move coins between your personal and shared accounts.' : 'Share the code with up to 3 friends. Everyone starts with ' + START_PERSONAL + ' personal coins and an empty shared account.';
+}
+function sendB(event, payload){ if (chan) chan.send({type:'broadcast', event, payload}); }
+function sendState(){ if (lobby && lobby.isHost) { lobby.ver++; sendB('state', {shared:lobby.shared, started:lobby.started, ver:lobby.ver}); mpHud(); } }
+function hostHandle(ev, p){
+  if (!lobby || !lobby.isHost) return;
+  const amt = Math.floor(+p.amt || 0); if (amt <= 0) return;
+  if (ev === 'dep') { lobby.shared += amt; sendState(); }
+  if (ev === 'wd') {
+    if (lobby.shared >= amt) { lobby.shared -= amt; sendState(); reply(p.n, 'wdok', amt, p.id); }
+    else reply(p.n, 'wdno', 0, p.id);
+  }
+}
+function reply(to, ev, amt, id){ if (to === user) gotReply(ev, {amt, id}); else sendB(ev, {to, amt, id}); }
+function gotReply(ev, p){
+  const done = wdWait.get(p.id); if (!done) return; wdWait.delete(p.id);
+  if (ev === 'wdok') { pay(p.amt); done(true); } else done(false);
+}
+G.mp = {
+  on: () => !!(lobby && lobby.started),
+  shared: () => lobby ? lobby.shared : 0,
+  deposit(amt){
+    amt = Math.floor(amt); if (!lobby || amt <= 0 || !take(amt)) return false;
+    if (lobby.isHost) hostHandle('dep', {n:user, amt}); else sendB('dep', {n:user, amt});
+    mpHud(); return true;
+  },
+  withdraw(amt){
+    amt = Math.floor(amt); if (!lobby || amt <= 0) return Promise.resolve(false);
+    const id = Math.random().toString(36).slice(2);
+    return new Promise(res => {
+      wdWait.set(id, res); setTimeout(() => { if (wdWait.has(id)) { wdWait.delete(id); res(false); } }, 6000);
+      if (lobby.isHost) hostHandle('wd', {n:user, amt, id}); else sendB('wd', {n:user, amt, id});
+    });
+  }
+};
+async function connect(code, asHost){
+  if (!window.supabase) await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js');
+  if (!SBC) SBC = window.supabase.createClient(SB.url, SB.key, {realtime:{params:{eventsPerSecond:15}}});
+  const ch = SBC.channel('cr-lobby-' + code, {config:{broadcast:{self:false}, presence:{key:user}}});
+  ch.on('broadcast', {event:'p'}, m => { if (lobby && lobby.started) upsert(m.payload); });
+  ch.on('broadcast', {event:'bye'}, m => m.payload && dropOther(m.payload.n));
+  ch.on('broadcast', {event:'state'}, m => {
+    const p = m.payload || {}; if (!lobby || lobby.isHost || (p.ver || 0) < lobby.ver) return;
+    lobby.ver = p.ver || 0; lobby.shared = Math.max(0, Math.floor(+p.shared || 0));
+    if (p.started && !lobby.started) beginMatch(); else { mpHud(); drawRoom(); }
   });
+  ch.on('broadcast', {event:'dep'}, m => hostHandle('dep', m.payload || {}));
+  ch.on('broadcast', {event:'wd'}, m => hostHandle('wd', m.payload || {}));
+  ch.on('broadcast', {event:'wdok'}, m => m.payload && m.payload.to === user && gotReply('wdok', m.payload));
+  ch.on('broadcast', {event:'wdno'}, m => m.payload && m.payload.to === user && gotReply('wdno', m.payload));
+  ch.on('presence', {event:'sync'}, () => { if (lobby) { drawRoom(); mpHud(); } });
+  ch.on('presence', {event:'join'}, () => { if (lobby && lobby.isHost) sendState(); });
+  ch.on('presence', {event:'leave'}, m => {
+    if (!lobby) return;
+    if (m.key === lobby.host && !lobby.isHost) { leaveLobby(false); showToast('The host left, so the lobby closed.'); openMenu(); return; }
+    dropOther(m.key); drawRoom();
+  });
+  await new Promise((ok, no) => {
+    const t = setTimeout(() => no(new Error('timeout')), 9000);
+    ch.subscribe(st => { if (st === 'SUBSCRIBED') { clearTimeout(t); ok(); } else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') { clearTimeout(t); no(new Error(st)); } });
+  });
+  chan = ch;
+  if (!asHost) {
+    await wait(900);
+    const st = ch.presenceState(), keys = Object.keys(st);
+    const host = keys.find(k => st[k][0] && st[k][0].host);
+    if (!host) throw new Error('nolobby');
+    if (keys.filter(k => k !== user).length >= MAXP) throw new Error('full');
+    lobby = {code, host, isHost:false, started:false, shared:0, ver:0};
+  } else lobby = {code, host:user, isHost:true, started:false, shared:0, ver:0};
+  await ch.track({host:asHost, at:Date.now()});
 }
-function mpLeave(){
-  if (chan) { try { chan.send({type:'broadcast', event:'bye', payload:{n:user}}); SBC.removeChannel(chan); } catch (e) {} }
-  chan = null; mpOn = false; $('online').hidden = true;
-  others.forEach((o,n) => dropOther(n));
+async function openLobby(code, asHost){
+  if (!cloud) { lmsg2('Sign in online to play multiplayer.'); return; }
+  $('bCreate').disabled = $('bJoin').disabled = true; lmsg2(asHost ? 'Creating lobby…' : 'Joining lobby…');
+  try { await connect(code, asHost); lmsg2(''); panel('mRoom'); drawRoom(); }
+  catch (e) {
+    leaveLobby(false);
+    lmsg2(e.message === 'nolobby' ? 'No lobby with that code.' : e.message === 'full' ? 'That lobby is full (4 players).' : "Can't connect right now. Try again.");
+  }
+  $('bCreate').disabled = $('bJoin').disabled = false;
 }
-addEventListener('pagehide', () => { if (chan) try { chan.send({type:'broadcast', event:'bye', payload:{n:user}}); } catch (e) {} });
+$('bCreate').onclick = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; openLobby(Array.from({length:5}, () => A[Math.floor(Math.random()*A.length)]).join(''), true); };
+$('bJoin').onclick = () => { const c = $('joinCode').value.trim().toUpperCase(); if (!/^[A-Z0-9]{5}$/.test(c)) return lmsg2('Codes are 5 letters or numbers.'); openLobby(c, false); };
+$('joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('bJoin').click(); } });
+$('bStart').onclick = () => { if (!lobby || !lobby.isHost) return; beginMatch(); sendState(); };
+$('bResume').onclick = () => play();
+$('bLeave').onclick = () => { leaveLobby(true); panel('mMain'); };
+function beginMatch(){
+  lobby.started = true;
+  if (G.enterMp) G.enterMp(START_PERSONAL);
+  pos.x = (Math.random()-.5)*6; pos.z = 26; yaw = 0;
+  mpOn = true; lastSent = ''; sendT = 0;
+  play(); mpHud();
+  showToast('Match started! You have ' + START_PERSONAL + ' personal coins.');
+}
+function leaveLobby(say){
+  if (chan) { try { if (say) sendB('bye', {n:user}); SBC.removeChannel(chan); } catch (e) {} }
+  const was = lobby && lobby.started;
+  chan = null; mpOn = false; lobby = null; wdWait.clear();
+  others.forEach((o,n) => dropOther(n)); $('online').hidden = true;
+  if (was && G.exitMp) G.exitMp();
+}
+addEventListener('pagehide', () => { if (chan) try { sendB('bye', {n:user}); } catch (e) {} });
 
 /* ---------- loop ---------- */
 let last = performance.now(), bobT = 0, walking = false;
@@ -697,8 +848,8 @@ function tick(now){
     d.phase += dt; animPerson(n, d.phase, true);
   });
   if (mpOn && now - sendT > 100) {
-    const msg = pos.x.toFixed(1) + ',' + pos.z.toFixed(1) + ',' + yaw.toFixed(1);
-    if (msg !== lastSent || now - sendT > 2000) { sendT = now; lastSent = msg; chan.send({type:'broadcast', event:'p', payload:{n:user, x:+pos.x.toFixed(2), z:+pos.z.toFixed(2), r:+(yaw + Math.PI).toFixed(2)}}); }
+    const msg = pos.x.toFixed(1) + ',' + pos.z.toFixed(1) + ',' + yaw.toFixed(1) + ',' + coins;
+    if (msg !== lastSent || now - sendT > 2000) { sendT = now; lastSent = msg; chan.send({type:'broadcast', event:'p', payload:{n:user, x:+pos.x.toFixed(2), z:+pos.z.toFixed(2), r:+(yaw + Math.PI).toFixed(2), c:coins}}); }
   }
   others.forEach((o, n) => {
     if (now - o.seen > 12000) return dropOther(n);
@@ -736,9 +887,9 @@ function openGame(s){
   paused = true; if (document.pointerLockElement) document.exitPointerLock(); $('menuBtn').hidden = true; if (G.showTouch) G.showTouch(false); cur = s; token++; setBusy(false);
   $('panel').className = 'panel' + (s.tier === 'high' ? ' vip' : '');
   $('mTitle').textContent = GAMES[s.game].name + (s.tier === 'high' ? ' · VIP' : '');
-  $('mSub').textContent = 'Bets ' + fmt(s.bets[0]) + ' to ' + fmt(s.bets[3]) + ' coins';
+  $('mSub').textContent = s.game === 'atm' ? 'Move coins between your accounts' : 'Bets ' + fmt(s.bets[0]) + ' to ' + fmt(s.bets[3]) + ' coins';
   modal.hidden = false; setCoins(coins);
-  ({slots, blackjack, roulette, plinko, crash, wheel, dice, mines})[s.game](s);
+  ({slots, blackjack, roulette, plinko, crash, wheel, dice, mines, atm})[s.game](s);
 }
 function closeGame(){ if (busy) return; token++; modal.hidden = true; paused = !user || !$('menu').hidden; cur = null; body.innerHTML = ''; if (!paused) { $('menuBtn').hidden = false; if (G.showTouch) G.showTouch(true); if (FINE) $('lockHint').hidden = false; } }
 closeBtn.onclick = closeGame;
@@ -1012,6 +1163,36 @@ function crash(s){
     run = null; $('cash').hidden = true; $('go').hidden = false; $('go').textContent = 'Launch again'; setBusy(false);
     $('hist').insertAdjacentHTML('afterbegin', `<i style="color:${at>=2?'#7dff9a':'#ff8a8a'}">${at.toFixed(2)}×</i>`);
   }
+}
+
+/* ATM: personal <-> shared account in multiplayer */
+function atm(s){
+  if (!G.mp || !G.mp.on()) {
+    body.innerHTML = '<p class="msg">This ATM moves coins between your personal and shared accounts during a multiplayer match.</p><p class="lbl">Open the menu, pick Multiplayer, and create or join a lobby to use it.</p>';
+    return;
+  }
+  const st = {amt:50};
+  const AMTS = [10,50,100,'All'];
+  body.innerHTML = `<div class="atm"><div>Personal<b id="atmMine">${fmt(coins)}</b></div><div>Shared<b id="atmShared">${fmt(G.mp.shared())}</b></div></div>
+  <div class="bets" id="amts">${AMTS.map((a,i)=>`<button class="chip${i===1?' on':''}" data-a="${a}">${a}</button>`).join('')}</div>
+  <div class="row"><button class="big" id="dep">Put in shared</button><button class="big" id="wd">Take out</button></div>
+  <p class="msg" id="msg">Everyone in your lobby can use the shared account.</p>`;
+  $('amts').onclick = e => { const b = e.target.closest('.chip'); if (!b) return; st.amt = b.dataset.a; document.querySelectorAll('#amts .chip').forEach(c => c.classList.toggle('on', c === b)); };
+  const amtFor = src => st.amt === 'All' ? src : Math.min(+st.amt, src);
+  $('dep').onclick = () => {
+    const a = amtFor(coins); if (a <= 0) return msg('Your personal account is empty.', 'lose');
+    if (G.mp.deposit(a)) msg('Put ' + fmt(a) + ' coins in the shared account.', 'win');
+  };
+  $('wd').onclick = async () => {
+    if (busy) return;
+    const a = amtFor(G.mp.shared()); if (a <= 0) return msg('The shared account is empty.', 'lose');
+    setBusy(true); $('wd').disabled = true; msg('Asking the bank…');
+    const ok = await G.mp.withdraw(a);
+    setBusy(false); const w = document.getElementById('wd'); if (w) w.disabled = false;
+    if (!document.getElementById('msg')) return;
+    msg(ok ? 'Took ' + fmt(a) + ' coins out of the shared account.' : 'Not enough in the shared account right now.', ok ? 'win' : 'lose');
+    if (G.mpHud) G.mpHud();
+  };
 }
 
 /* Lucky Wheel */
