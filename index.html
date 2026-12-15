@@ -11,7 +11,7 @@
 :root{color-scheme:dark;--bg:#050205;--ink:#fff4e0;--red:#b3122e;--gold:#ffc83d;--vip:#6b2bd9}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.4 Rubik,system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
-button{font:inherit;cursor:pointer;border:0;border-radius:6px;min-height:44px;padding:0 16px;font-weight:800;color:#2a1600;background:var(--gold)}
+button{touch-action:manipulation;font:inherit;cursor:pointer;border:0;border-radius:6px;min-height:44px;padding:0 16px;font-weight:800;color:#2a1600;background:var(--gold)}
 button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 button:disabled{opacity:.4;cursor:not-allowed}
 h1,h2{font-family:Bungee,Rubik,sans-serif;font-weight:400;margin:0;line-height:1.05}
@@ -1069,7 +1069,7 @@ function plinko(s){
   const st = {}, vip = s.tier === 'high';
   const MULT = vip ? [29,4,1.5,.3,.2,.3,1.5,4,29] : [5.6,2.1,1.1,1,.5,1,1.1,2.1,5.6];
   body.innerHTML = `<canvas class="g" id="pk" width="320" height="380"></canvas>
-  <p class="msg" id="msg">${vip ? 'VIP board: huge edges, tiny middle.' : 'Drop as many balls as you like.'}</p>
+  <p class="msg" id="msg">${vip ? 'VIP board: huge edges, tiny middle.' : 'Drop up to 10 balls at once.'}</p>
   ${betBar(s, st)}<button class="big" id="drop">Drop ball</button>`;
   wireBets(st);
   const c = $('pk'), g = c.getContext('2d'), cx = 160, sx = 32, top = 40, rh = 36, balls = [];
@@ -1078,6 +1078,12 @@ function plinko(s){
   const my = token;
   function frame(now){
     if (my !== token) return;
+    requestAnimationFrame(frame);
+    try { drawBoard(now); } catch (e) { balls.length = 0; }
+    setBusy(balls.length > 0);
+    $('drop').disabled = balls.length >= 10;
+  }
+  function drawBoard(now){
     g.clearRect(0,0,320,380);
     g.fillStyle = '#fff';
     for (let r=0;r<8;r++) for (let j=0;j<=r+2;j++){ g.beginPath(); g.arc(cx+(j-(r+2)/2)*sx, top+r*rh, 4, 0, 7); g.fill(); }
@@ -1088,7 +1094,7 @@ function plinko(s){
       g.fillStyle = '#111'; g.font = 'bold 11px Rubik'; g.textAlign = 'center'; g.fillText(m + '×', x, 358);
     });
     for (let i = balls.length-1; i >= 0; i--) {
-      const b = balls[i], t = (now - b.t0)/170, seg = Math.floor(t), f = t - seg;
+      const b = balls[i], t = Math.max(0, (now - b.t0)/170), seg = Math.floor(t), f = t - seg;
       if (seg >= b.pts.length - 1) {
         const win = Math.floor(b.bet * MULT[b.slot]); pay(win);
         flash = b.slot; flashT = now;
@@ -1100,11 +1106,10 @@ function plinko(s){
       g.fillStyle = '#ffc83d'; g.strokeStyle = '#7a5200'; g.lineWidth = 2;
       g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); g.stroke();
     }
-    setBusy(balls.length > 0);
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
   $('drop').onclick = () => {
+    if (balls.length >= 10) return;
     if (!take(st.bet)) return noMoney();
     let R = 0; const pts = [[cx, 8]];
     for (let r=0;r<8;r++){ pts.push([cx + (R - r/2)*sx, top + r*rh - 12]); R += Math.random() < .5 ? 1 : 0; }
@@ -1118,7 +1123,7 @@ function crash(s){
   const st = {};
   body.innerHTML = `<canvas class="g" id="cr" width="340" height="220"></canvas>
   <p class="msg" id="msg">The rocket climbs until it blows up. Cash out before it does!</p>
-  ${betBar(s, st)}<div class="row"><button class="big" id="go">Launch</button><button class="big" id="cash" hidden>Cash out</button></div><div class="hist" id="hist"></div>`;
+  ${betBar(s, st)}<div class="row"><button class="big" id="crGo">Launch</button><button class="big" id="crCash" hidden>Cash out</button></div><div class="hist" id="hist"></div>`;
   wireBets(st);
   const c = $('cr'), g = c.getContext('2d');
   let run = null;
@@ -1136,9 +1141,9 @@ function crash(s){
     g.fillText(m.toFixed(2) + '×', 14, 44);
   }
   draw(1, 0, false);
-  $('go').onclick = () => {
+  $('crGo').onclick = () => {
     if (busy) return; if (!take(st.bet)) return noMoney();
-    setBusy(true); $('go').hidden = true; $('cash').hidden = false; msg('Climbing…');
+    setBusy(true); $('crGo').hidden = true; $('crCash').hidden = false; msg('Climbing…');
     const r = Math.random(), at = Math.min(100, Math.max(1, Math.floor(97 / (1 - r)) / 100));
     run = {bet:st.bet, at, t0:performance.now(), out:false};
     const my = token;
@@ -1153,14 +1158,14 @@ function crash(s){
       requestAnimationFrame(step);
     })(performance.now());
   };
-  $('cash').onclick = () => {
+  $('crCash').onclick = () => {
     if (!run) return;
     const m = run.m || 1, win = Math.floor(run.bet * m); pay(win);
     msg('Cashed out at ' + m.toFixed(2) + '× for ' + fmt(win) + ' coins!', 'win');
     end(run.at);
   };
   function end(at){
-    run = null; $('cash').hidden = true; $('go').hidden = false; $('go').textContent = 'Launch again'; setBusy(false);
+    run = null; $('crCash').hidden = true; $('crGo').hidden = false; $('crGo').textContent = 'Launch again'; setBusy(false);
     $('hist').insertAdjacentHTML('afterbegin', `<i style="color:${at>=2?'#7dff9a':'#ff8a8a'}">${at.toFixed(2)}×</i>`);
   }
 }
@@ -1272,36 +1277,39 @@ function dice(s){
 /* Mines */
 function mines(s){
   const st = {}, vip = s.tier === 'high', N = vip ? 5 : 3;
-  body.innerHTML = `<p class="msg" id="msg">${N} mines are hidden. Every safe tile raises your prize. Cash out any time.</p>
-  <div class="mines" id="grid">${Array.from({length:25},(_,i)=>`<button class="tile" data-i="${i}" disabled aria-label="Tile ${i+1}"></button>`).join('')}</div>
+  body.innerHTML = `<p class="msg" id="msg">${N} mines are hidden. Tap a tile to start. Every safe tile raises your prize, so cash out before you hit a mine.</p>
+  <div class="mines" id="grid">${Array.from({length:25},(_,i)=>`<button class="tile" data-i="${i}" aria-label="Tile ${i+1}"></button>`).join('')}</div>
   <p class="lbl" id="mult">Prize: 1.00×</p>
-  ${betBar(s, st)}<div class="row"><button class="big" id="start">Start</button><button class="big" id="out" hidden>Cash out</button></div>`;
+  ${betBar(s, st)}<div class="row"><button class="big" id="mStart">Start</button><button class="big" id="mOut" hidden>Cash out</button></div>`;
   wireBets(st);
   let bomb = null, picks = 0, mult = 1, stake = 0;
   const tiles = () => document.querySelectorAll('.tile');
   function end(){
     bomb.forEach((m,i) => { const t = tiles()[i]; t.disabled = true; if (m && !t.classList.contains('boom')) { t.classList.add('ghost-m'); t.textContent = '✹'; } });
-    bomb = null; $('out').hidden = true; $('start').hidden = false; $('start').textContent = 'Play again'; setBusy(false);
+    bomb = null; $('mOut').hidden = true; $('mStart').hidden = false; $('mStart').textContent = 'Play again'; setBusy(false);
   }
-  $('start').onclick = () => {
-    if (busy) return; if (!take(st.bet)) return noMoney();
+  function startRound(){
+    if (bomb) return true; if (!take(st.bet)) { noMoney(); return false; }
     setBusy(true); stake = st.bet; picks = 0; mult = 1;
     bomb = Array(25).fill(false); let k = 0; while (k < N) { const i = Math.floor(Math.random()*25); if (!bomb[i]) { bomb[i] = true; k++; } }
     tiles().forEach(t => { t.className = 'tile'; t.textContent = ''; t.disabled = false; });
-    $('start').hidden = true; $('out').hidden = false; $('out').disabled = true;
+    $('mStart').hidden = true; $('mOut').hidden = false; $('mOut').disabled = true;
     $('mult').textContent = 'Prize: 1.00×'; msg('Pick a tile.');
-  };
+    return true;
+  }
+  $('mStart').onclick = () => { if (!bomb) startRound(); };
   $('grid').onclick = e => {
-    const t = e.target.closest('.tile'); if (!t || !bomb || t.disabled) return;
+    const t = e.target.closest('.tile'); if (!t || t.disabled) return;
+    if (!bomb && !startRound()) return;
     const i = +t.dataset.i; t.disabled = true;
     if (bomb[i]) { t.classList.add('boom'); t.textContent = '✹'; msg('Boom! You hit a mine.', 'lose'); $('mult').textContent = 'Prize: 0×'; return end(); }
     mult *= (25 - picks) / (25 - N - picks) * .97; picks++;
     t.classList.add('safe'); t.textContent = '◆';
     $('mult').textContent = 'Prize: ' + mult.toFixed(2) + '× (' + fmt(stake*mult) + ' coins)';
-    $('out').disabled = false; msg('Safe! Keep going or cash out.', 'win');
-    if (picks === 25 - N) $('out').click();
+    $('mOut').disabled = false; msg('Safe! Keep going or cash out.', 'win');
+    if (picks === 25 - N) $('mOut').click();
   };
-  $('out').onclick = () => {
+  $('mOut').onclick = () => {
     if (!bomb) return;
     const win = Math.floor(stake * mult); pay(win);
     msg('Cashed out ' + fmt(win) + ' coins at ' + mult.toFixed(2) + '×!', 'win'); end();
