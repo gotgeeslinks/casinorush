@@ -667,7 +667,7 @@ $('bOut').onclick = () => {
 let SBC = null, chan = null, mpOn = false, sendT = 0, lastSent = '', ME = '';
 let lobby = null; // {code, host, isHost, started, shared, ver}
 const others = new Map(), wdWait = new Map();
-const MAXP = 6, START_PERSONAL = 150;
+const MAXP = 6, START_PERSONAL = 250;
 function loadScript(src){ return new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = no; document.head.appendChild(sc); }); }
 function nameTag(n){
   const t = texCanvas(256,64,(g,W,H)=>{ g.fillStyle='rgba(0,0,0,.7)'; g.fillRect(0,0,W,H); g.fillStyle='#29e6ff'; g.font='bold 34px Rubik, sans-serif'; g.textAlign='center'; g.textBaseline='middle'; g.fillText(n, W/2, H/2+2); });
@@ -1454,7 +1454,7 @@ class PokerTable {
   newBot(){
     const taken = new Set((this.seats || []).filter(Boolean).map(s => s.name));
     const pool = BOT_NAMES.filter(n => !taken.has(n));
-    return {name: pool[Math.floor(Math.random()*pool.length)] || 'Bot', bot:true, stack:this.botStack, hole:[], bet:0, total:0, folded:true, allIn:false, aggr:.6 + Math.random()*.6};
+    return {name: pool[Math.floor(Math.random()*pool.length)] || 'Bot', bot:true, stack:this.botStack, hole:[], bet:0, total:0, folded:true, allIn:false, aggr:.4 + Math.random()*.5};
   }
   later(fn, ms){ const t = setTimeout(() => { if (!this.dead) fn(); }, ms); this.timers.push(t); }
   clearTimers(){ this.timers.forEach(clearTimeout); this.timers = []; }
@@ -1593,16 +1593,16 @@ class PokerTable {
   botAct(i){
     const s = this.seats[i]; if (this.toAct !== i || !s.bot) return;
     const opp = Math.max(1, this.live().length - 1);
-    const eq = pkEquity(s.hole, this.board, Math.min(opp, 5), 120);
+    const eq = pkEquity(s.hole, this.board, Math.min(opp, 5), 70);
     const pot = this.seats.reduce((a,x) => a + x.total, 0), toCall = this.cur - s.bet;
     const fair = 1 / (opp + 1), odds = toCall / (pot + toCall || 1), r = Math.random();
     const raiseTo = f => this.cur + Math.max(this.minRaise, Math.floor(pot * f * s.aggr));
-    if ((eq > fair*1.8 && r < .7) || (eq > fair*1.35 && r < .3*s.aggr) || (toCall === 0 && r < .07*s.aggr)) {
-      if (eq > .85 && r < .25) return this.act(s.name, 'raise', s.bet + s.stack);
+    if ((eq > fair*2.1 && r < .6) || (eq > fair*1.6 && r < .25*s.aggr) || (toCall === 0 && r < .04*s.aggr)) {
+      if (eq > .9 && r < .2) return this.act(s.name, 'raise', s.bet + s.stack);
       if (this.act(s.name, 'raise', raiseTo(.5 + Math.random()*.6))) return;
     }
     if (toCall === 0) return this.act(s.name, 'check');
-    if (eq >= odds * 1.1 || (toCall <= this.bb && eq > fair*.75) || r < .05) return this.act(s.name, 'call');
+    if (eq >= odds * 1.25 || (toCall <= this.bb && eq > fair*.9) || r < .03) return this.act(s.name, 'call');
     this.act(s.name, 'fold');
   }
 }
@@ -1615,7 +1615,7 @@ function pkCard(c, big){
 }
 function poker(s){
   const vip = s.tier === 'high';
-  const CFG = vip ? {sb:25, bb:50, buys:[1000,2500,5000]} : {sb:2, bb:4, buys:[40,100,150]};
+  const CFG = vip ? {sb:25, bb:50, buys:[1000,2500,5000]} : {sb:2, bb:4, buys:[50,100,250]};
   const mp = G.mp && G.mp.on();
   const myId = mp ? G.mp.me() : user;
   let view = null, hole = null, holeHand = -1, seated = false, table = null, stake = 0;
