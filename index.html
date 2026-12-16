@@ -28,7 +28,11 @@ h1,h2{font-family:Bungee,Rubik,sans-serif;font-weight:400;margin:0;line-height:1
 #coins{top:12px;left:12px;background:rgba(5,2,5,.85);border:2px solid var(--gold);border-radius:6px;padding:6px 14px 6px 8px;display:flex;gap:8px;align-items:center;font-weight:800;font-size:18px}
 .coin{width:24px;height:24px;border-radius:4px;background:linear-gradient(135deg,#fff3b0,#ffc83d 45%,#b07800);border:2px solid #7a5200;display:inline-block}
 #hub{top:62px;left:12px;font-size:14px;display:flex;align-items:center;text-decoration:none;color:var(--ink);background:rgba(5,2,5,.85);border:2px solid var(--gold);border-radius:6px;padding:0 14px;min-height:44px;font-weight:800}
-#refill{top:170px;left:12px;font-size:14px}
+#broke{position:fixed;inset:0;z-index:27;display:grid;place-items:center;padding:16px;background:rgba(40,0,8,.9);touch-action:auto}
+#broke[hidden]{display:none}
+.bbox{text-align:center;max-width:360px;display:grid;gap:14px}
+.bbox h1{font-size:56px;color:#ff3b3b;text-shadow:0 5px 0 #3a0008;transform:rotate(-4deg)}
+.bbox p{font-size:18px;font-weight:600;margin:0}
 #mapbox{top:12px;right:12px;background:rgba(5,2,5,.85);border:2px solid var(--gold);border-radius:6px;padding:6px}
 #mapbox span{display:block;font-size:11px;text-align:center;color:var(--gold);font-weight:600;margin-bottom:2px}
 #map{display:block;width:176px;height:132px}
@@ -97,7 +101,11 @@ h1,h2{font-family:Bungee,Rubik,sans-serif;font-weight:400;margin:0;line-height:1
 <button class="hud ghost" id="menuBtn" hidden>Menu</button>
 <div class="hud" id="online" hidden></div>
 <div class="hud" id="lockHint" hidden>Click to look around</div>
-<button class="hud" id="refill" hidden>Get 1,000 free coins</button>
+<div id="broke" hidden><div class="bbox">
+  <h1>Bankrupt!</h1>
+  <p id="brokeMsg"></p>
+  <button class="mbtn" id="brokeBtn">Start over</button>
+</div></div>
 <div class="hud" id="mapbox"><span>Mini map</span><canvas id="map" width="352" height="264"></canvas></div>
 <button class="hud" id="play" hidden>Play</button>
 <div class="hud" id="joy" hidden><div id="knob"></div></div>
@@ -240,7 +248,7 @@ function setCoins(v){
   if (G.mpHud) G.mpHud();
   $('coinTxt').textContent = fmt(coins);
   $('mCoins').textContent = fmt(coins);
-  $('refill').hidden = coins >= 10 || mode === 'mp';
+  if (coins < 10) setTimeout(checkBroke, 1400);
 }
 function take(b){ if (coins < b) return false; setCoins(coins - b); return true; }
 function pay(a){ setCoins(coins + a); }
@@ -290,7 +298,23 @@ function showToast(t){
   document.body.appendChild(d); setTimeout(() => d.remove(), 3200);
 }
 const FINE = matchMedia('(pointer:fine)').matches;
-$('refill').onclick = () => setCoins(coins + 1000);
+// solo: out of coins -> bankrupt screen, start over at 1,000
+function checkBroke(){
+  if (!user || mode !== 'solo' || coins >= 10 || busy || leaveHook || !$('broke').hidden || !$('start').hidden) return;
+  if (!$('modal').hidden) closeGame();
+  showBroke('You ran out of coins. Here are 1,000 to start over.', 'Start over with 1,000', () => setCoins(1000));
+}
+let brokeDone = null;
+function showBroke(text, btn, done){
+  brokeDone = done; paused = true;
+  if (document.pointerLockElement) document.exitPointerLock();
+  $('brokeMsg').textContent = text; $('brokeBtn').textContent = btn; $('broke').hidden = false;
+}
+$('brokeBtn').onclick = () => {
+  $('broke').hidden = true; const d = brokeDone; brokeDone = null;
+  paused = !$('menu').hidden;
+  if (d) d();
+};
 setCoins(coins);
 
 /* ---------- stations ---------- */
@@ -691,9 +715,26 @@ function gone(name){
   dropOther(name); drawRoom();
   if (lobby.isHost) Object.values(pkTables).forEach(tb => tb.leave(name));
 }
+function allBroke(){
+  if (!lobby || !lobby.isHost || !lobby.started || lobby.shared >= 10 || coins >= 10) return false;
+  const ids = members().map(m => m.n).filter(n => n !== ME);
+  for (const id of ids) { const o = others.get(id); if (!o || o.c === undefined || o.c >= 10) return false; }
+  for (const t in pkTables) if (pkTables[t].seats.some(x => !x.bot && x.stack > 0 && !x.leaving)) return false;
+  return true;
+}
+function backToLobby(){
+  if (!lobby) return;
+  lobby.started = false; mpOn = false; lobby.shared = 0;
+  Object.keys(pkTables).forEach(t => { pkTables[t].destroy(); delete pkTables[t]; });
+  Object.keys(pkUI).forEach(t => delete pkUI[t]);
+  others.forEach((o,n) => dropOther(n)); $('online').hidden = true;
+  busy = false; leaveHook = null; if (!$('modal').hidden) closeGame();
+  showBroke('Everyone in the lobby ran out of coins. Back to the lobby!', 'Back to lobby', () => { if (lobby) openMenu(); });
+}
 function heartbeat(){
   if (!chan || !lobby) return;
   sendB('hb', {n:ME, host:lobby.isHost, at:myAt});
+  if (allBroke()) { lobby.brokeT = (lobby.brokeT || 0) + 1; if (lobby.brokeT >= 2) { lobby.brokeT = 0; sendB('broke', {}); backToLobby(); } } else if (lobby) lobby.brokeT = 0;
   const now = Date.now();
   roster.forEach((m,k) => { if (now - m.seen > 9000) gone(k); });
 }
@@ -799,9 +840,10 @@ async function connect(code, asHost){
     ch.on('broadcast', {event:'state'}, m => {
     const p = m.payload || {}; if (!lobby || lobby.isHost || (p.ver || 0) < lobby.ver) return;
     lobby.ver = p.ver || 0; lobby.shared = Math.max(0, Math.floor(+p.shared || 0));
-    if (p.started && !lobby.started) beginMatch(); else { mpHud(); drawRoom(); }
+    if (p.started && !lobby.started) beginMatch(); else { if (!p.started && lobby.started) backToLobby(); mpHud(); drawRoom(); }
   });
   ch.on('broadcast', {event:'dep'}, m => hostHandle('dep', m.payload || {}));
+  ch.on('broadcast', {event:'broke'}, () => { if (lobby && !lobby.isHost && lobby.started) backToLobby(); });
   ['psit','pleave','pact'].forEach(ev => ch.on('broadcast', {event:ev}, m => hostPk(ev, m.payload)));
   ch.on('broadcast', {event:'pst'}, m => { const p = m.payload || {}; if (lobby && !lobby.isHost && pkUI[p.t]) pkUI[p.t].state(p.st); });
   ch.on('broadcast', {event:'phole'}, m => { const p = m.payload || {}; if (p.to === ME && pkUI[p.t]) pkUI[p.t].hole(p.c, p.h); });
@@ -854,7 +896,7 @@ $('bStart').onclick = () => { if (!lobby || !lobby.isHost) return; beginMatch();
 $('bResume').onclick = () => play();
 $('bLeave').onclick = () => { leaveLobby(true); panel('mMain'); };
 function beginMatch(){
-  lobby.started = true;
+  lobby.started = true; $('broke').hidden = true; brokeDone = null;
   if (G.enterMp) G.enterMp(START_PERSONAL);
   pos.x = (Math.random()-.5)*6; pos.z = 26; yaw = 0;
   mpOn = true; lastSent = ''; sendT = 0;
